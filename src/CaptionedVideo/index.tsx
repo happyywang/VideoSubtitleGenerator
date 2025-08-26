@@ -1,20 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   AbsoluteFill,
   CalculateMetadataFunction,
-  cancelRender,
-  continueRender,
-  delayRender,
-  getStaticFiles,
   OffthreadVideo,
   Sequence,
   useVideoConfig,
-  watchStaticFile,
+  staticFile,
 } from "remotion";
 import { z } from "zod";
 import SubtitlePage from "./SubtitlePage";
 import { getVideoMetadata } from "@remotion/media-utils";
-import { loadFont } from "../load-font";
 import { NoCaptionFile } from "./NoCaptionFile";
 import { Caption, createTikTokStyleCaptions } from "@remotion/captions";
 
@@ -25,6 +20,7 @@ export type SubtitleProp = {
 
 export const captionedVideoSchema = z.object({
   src: z.string(),
+  videoName: z.string().optional(),
 });
 
 export const calculateCaptionedVideoMetadata: CalculateMetadataFunction<
@@ -39,13 +35,6 @@ export const calculateCaptionedVideoMetadata: CalculateMetadataFunction<
   };
 };
 
-const getFileExists = (file: string) => {
-  const files = getStaticFiles();
-  const fileExists = files.find((f) => {
-    return f.src === file;
-  });
-  return Boolean(fileExists);
-};
 
 // How many captions should be displayed at a time?
 // Try out:
@@ -55,54 +44,36 @@ const SWITCH_CAPTIONS_EVERY_MS = 1200;
 
 export const CaptionedVideo: React.FC<{
   src: string;
-}> = ({ src }) => {
-  const [subtitles, setSubtitles] = useState<Caption[]>([]);
-  const [handle] = useState(() => delayRender());
+  videoName?: string;
+}> = ({ src, videoName }) => {
   const { fps } = useVideoConfig();
 
-  const subtitlesFile = src
-    .replace(/.mp4$/, ".json")
-    .replace(/.mkv$/, ".json")
-    .replace(/.mov$/, ".json")
-    .replace(/.webm$/, ".json");
-
-  const fetchSubtitles = useCallback(async () => {
+  // Load subtitles data from JSON file
+  const subtitles: Caption[] = useMemo(() => {
+    if (!videoName) return [];
     try {
-      await loadFont();
-      const res = await fetch(subtitlesFile);
-      const data = (await res.json()) as Caption[];
-      setSubtitles(data);
-      continueRender(handle);
-    } catch (e) {
-      cancelRender(e);
+      return require(`/home/yan/Vibe coding/video-title/my-tiktok-video/public/${videoName}.json`);
+    } catch (error) {
+      console.warn('Could not load captions file:', error);
+      return [];
     }
-  }, [handle, subtitlesFile]);
-
-  useEffect(() => {
-    fetchSubtitles();
-
-    const c = watchStaticFile(subtitlesFile, () => {
-      fetchSubtitles();
-    });
-
-    return () => {
-      c.cancel();
-    };
-  }, [fetchSubtitles, src, subtitlesFile]);
+  }, [videoName]);
 
   const { pages } = useMemo(() => {
     return createTikTokStyleCaptions({
       combineTokensWithinMilliseconds: SWITCH_CAPTIONS_EVERY_MS,
-      captions: subtitles ?? [],
+      captions: subtitles,
     });
   }, [subtitles]);
 
   return (
-    <AbsoluteFill style={{ backgroundColor: "white" }}>
+    <AbsoluteFill style={{ backgroundColor: "black" }}>
       <AbsoluteFill>
         <OffthreadVideo
           style={{
-            objectFit: "cover",
+            objectFit: "contain",
+            width: "100%",
+            height: "100%",
           }}
           src={src}
         />
@@ -129,7 +100,7 @@ export const CaptionedVideo: React.FC<{
           </Sequence>
         );
       })}
-      {getFileExists(subtitlesFile) ? null : <NoCaptionFile />}
+      {subtitles.length === 0 ? <NoCaptionFile /> : null}
     </AbsoluteFill>
   );
 };
